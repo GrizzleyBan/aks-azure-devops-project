@@ -29,7 +29,7 @@ Azure (AKS, ACR), Kubernetes, Docker, Terraform, GitHub Actions, Prometheus, Gra
 - [x] Container registry (ACR) and images
 - [x] AKS cluster
 - [x] Kubernetes deployment
-- [ ] Ingress, autoscaling, health checks
+- [x] Ingress, autoscaling, health checks
 - [ ] Terraform modules
 - [ ] CI/CD pipeline
 - [ ] Monitoring and security
@@ -84,6 +84,18 @@ Service load-balancing across replicas. Deleting a pod shows the Deployment recr
 
 Note: Redis has no persistent storage yet, so the counter resets if its pod restarts.
 
+## Public Access, Health Checks, Autoscaling
+- **Gateway API** (`approuting-istio`) exposes the frontend on a public IP. NGINX Ingress was
+  not used because the community ingress-nginx project was retired in March 2026.
+- **Probes**: readiness and liveness probes on every pod; resource requests and limits set.
+- **Autoscaling**: a HorizontalPodAutoscaler scales the API between 2 and 5 pods at 50% CPU.
+
+```bash
+az aks update --resource-group $RG --name $AKS_NAME --enable-gateway-api --enable-app-routing-istio
+kubectl apply -f k8s/
+kubectl get gateway web-gateway -n aks-demo
+```
+
 ## What I Learned
 Real problems hit while building this, and how I solved them:
 - **Region not accepting new customers:** West Europe refused new resources for my subscription.
@@ -96,3 +108,4 @@ Real problems hit while building this, and how I solved them:
   subscription in that region and having vCPU quota for its family. Checked allowed sizes and
   `az vm list-usage` to pick one that passes both.
   **Self-healing feauture witnessed:** Really interesting how i saw a new pod get created immediately after i deleted one, a new one was spun up rather quickly to keep the application always running and at the desired 2 nodes.
+  - Researched current guidance before choosing an ingress and found ingress-nginx retired, so I used the AKS Gateway API implementation instead.
