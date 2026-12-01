@@ -1,0 +1,6 @@
+resource_group_name = "rg-aks-project"
+location            = "northeurope"
+acr_name            = "<globally-unique-registry-name>"
+aks_name            = "aks-project-dev"
+node_count          = 2
+vm_size             = "<an-allowed-vm-size>"

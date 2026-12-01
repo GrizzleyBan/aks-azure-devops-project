@@ -109,3 +109,12 @@ Real problems hit while building this, and how I solved them:
   `az vm list-usage` to pick one that passes both.
   **Self-healing feauture witnessed:** Really interesting how i saw a new pod get created immediately after i deleted one, a new one was spun up rather quickly to keep the application always running and at the desired 2 nodes.
   - Researched current guidance before choosing an ingress and found ingress-nginx retired, so I used the AKS Gateway API implementation instead.
+- **Autoscaler stuck on `<unknown>`:** the HorizontalPodAutoscaler showed `cpu: <unknown>/50%` and never
+  scaled. `kubectl describe hpa` gave the reason: `missing request for cpu`. The updated manifests with
+  resource requests were in the repo but had not been applied to the cluster, so the pods had no CPU
+  request to measure a percentage against. Applying the manifests fixed it, and I confirmed it with
+  `kubectl get deployment api -o jsonpath='{.spec.template.spec.containers[0].resources}'`.
+  Lesson: autoscaling percentages are relative to requests, and a file in Git is not the same as
+  what is running in the cluster.
+- **Gateway pod stuck in `Pending`:** the single node had no room for the extra Gateway API pods.
+  `kubectl describe pod` showed insufficient CPU, so I scaled the node pool to 2 nodes.
