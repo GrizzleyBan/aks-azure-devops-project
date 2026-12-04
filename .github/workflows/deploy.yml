@@ -1,0 +1,69 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "k8s/**"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - "k8s/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  REGISTRY: ${{ vars.ACR_NAME }}.azurecr.io
+  RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+  CLUSTER_NAME: ${{ vars.CLUSTER_NAME }}
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+
+      - name: Build images
+        run: |
+          TAG=${GITHUB_SHA::7}
+          docker build -t $REGISTRY/api:$TAG ./app/api
+          docker build -t $REGISTRY/frontend:$TAG ./app/frontend
+
+      - name: Log in to Azure (OIDC, no stored password)
+        if: github.event_name != 'pull_request'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Push images to the registry
+        if: github.event_name != 'pull_request'
+        run: |
+          TAG=${GITHUB_SHA::7}
+          az acr login --name ${{ vars.ACR_NAME }}
+          docker push $REGISTRY/api:$TAG
+          docker push $REGISTRY/frontend:$TAG
+
+      - name: Connect to the cluster
+        if: github.event_name != 'pull_request'
+        run: |
+          az aks get-credentials --resource-group $RESOURCE_GROUP --name $CLUSTER_NAME --overwrite-existing
+
+      - name: Deploy to Kubernetes
+        if: github.event_name != 'pull_request'
+        run: |
+          TAG=${GITHUB_SHA::7}
+          mkdir rendered
+          cp k8s/*.yaml rendered/
+          sed -i "s|image: .*/api:.*|image: $REGISTRY/api:$TAG|" rendered/03-api.yaml
+          sed -i "s|image: .*/frontend:.*|image: $REGISTRY/frontend:$TAG|" rendered/04-frontend.yaml
+          kubectl apply -f rendered/
+          kubectl rollout status deployment/api -n aks-demo --timeout=180s
+          kubectl rollout status deployment/frontend -n aks-demo --timeout=180s
