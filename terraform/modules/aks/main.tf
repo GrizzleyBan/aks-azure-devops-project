@@ -5,10 +5,16 @@ resource "azurerm_kubernetes_cluster" "this" {
   dns_prefix          = var.name
   sku_tier            = "Free"
 
-  default_node_pool {
+    default_node_pool {
     name       = "nodepool1"
     node_count = var.node_count
     vm_size    = var.vm_size
+
+    upgrade_settings {
+      max_surge                     = "10%"
+      drain_timeout_in_minutes      = 0
+      node_soak_duration_in_minutes = 0
+    }
   }
 
   identity {
@@ -19,6 +25,10 @@ resource "azurerm_kubernetes_cluster" "this" {
     network_plugin      = "azure"
     network_plugin_mode = "overlay"
     load_balancer_sku   = "standard"
+  }
+
+  node_provisioning_profile {
+    mode = "Manual"
   }
 }
 

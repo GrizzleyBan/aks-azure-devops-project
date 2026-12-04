@@ -30,16 +30,50 @@ Azure (AKS, ACR), Kubernetes, Docker, Terraform, GitHub Actions, Prometheus, Gra
 - [x] AKS cluster
 - [x] Kubernetes deployment
 - [x] Ingress, autoscaling, health checks
-- [ ] Terraform modules
+- [x] Terraform modules
 - [ ] CI/CD pipeline
 - [ ] Monitoring and security
 
-## Azure Setup (manual)
+## Azure Setup (manual, Learning Path)
 First pass: resources created by hand with the Azure CLI to learn what each piece does.
 A later step replaces this with Terraform.
 
 Prerequisites: Azure CLI, kubectl, Docker Desktop, and `az login`.
+## Infrastructure as Code (Terraform)
+The same environment, defined as code and built with reusable modules.
 
+```
+terraform/
+├── modules/
+│   ├── acr/   # container registry
+│   └── aks/   # AKS cluster, registry pull permission, Gateway API
+└── environments/
+    ├── dev/   # applied
+    └── prod/  # same modules, own state and names (plan only; see below)
+```
+
+- **Remote state** lives in an Azure Storage account in its own resource group, one state file per environment.
+- **Modules** take inputs (names, node count, VM size) and return outputs (registry ID), so `dev` and
+  `prod` reuse identical code with different values.
+- Secrets and local values stay out of Git: `terraform.tfvars` is ignored and
+  `terraform.tfvars.example` is the template. The subscription ID comes from `ARM_SUBSCRIPTION_ID`.
+
+### Deploy
+```bash
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+cd terraform/environments/dev
+cp terraform.tfvars.example terraform.tfvars   # fill in your values
+terraform init
+terraform plan
+terraform apply
+```
+`prod` is defined and validated, but not applied: a second cluster would exceed the
+vCPU quota and the cost of this learning project.
+
+### Tear down
+```bash
+terraform destroy
+```
 ```bash
 RG=rg-aks-project
 LOCATION=northeurope
@@ -118,3 +152,17 @@ Real problems hit while building this, and how I solved them:
   what is running in the cluster.
 - **Gateway pod stuck in `Pending`:** the single node had no room for the extra Gateway API pods.
   `kubectl describe pod` showed insufficient CPU, so I scaled the node pool to 2 nodes.
+  - **Terraform apply failed halfway (`HTTP response was nil; connection may have been reset`):** a network
+  drop interrupted creating the container registry after the cluster was already built. Terraform
+  state records what was completed, so the fix was to check whether the registry actually existed in
+  Azure (`az acr show`), import it into state if it did, and rerun `terraform apply`, which only
+  created the missing pieces. Lesson: a failed apply is not a broken environment, and state
+  versus reality is what you check first.
+  - **Terraform apply failed halfway (`HTTP response was nil; connection may have been reset`):** a network
+  drop interrupted creating the registry after the cluster was built. Terraform state records what was
+  completed, so I checked whether the registry existed in Azure (`az acr show`), imported it if so,
+  and reran `apply`, which created only the missing pieces. Lesson: a failed apply is not a broken
+  environment; compare state with reality first.
+- **Perpetual plan diff on node pool upgrade settings:** Azure fills in default `upgrade_settings`, so
+  `terraform plan` kept proposing a change. I wrote the observed values into the module so the plan
+  reads "No changes."
