@@ -211,3 +211,13 @@ Real problems hit while building this, and how I solved them:
   reset the unpushed commits (`git reset origin/main`, which keeps files on disk), added a proper
   `.gitignore`, and recommitted. Lesson: create `.gitignore` before the first `git add .`, and
   check `git status` and `git diff --cached --name-only` before every commit.
+  - **Grafana kept dropping connections (`lost connection to pod`):** my `kubectl port-forward` to Grafana
+  worked for a few minutes and then failed with `connection reset by peer` followed by endless
+  `Timeout occurred` errors. The tunnel was fine; the pod behind it was being restarted.
+  `kubectl get pod ... -o jsonpath` on the container statuses showed the reason `OOMKilled`:
+  Grafana (and its sidecar containers, which are not covered by `grafana.resources` in the Helm
+  chart) hit the memory limit I had set in `monitoring/values.yaml`. I raised Grafana's limit to
+  512Mi, set separate requests and limits for the sidecars, applied it with `helm upgrade`, and
+  reopened the port-forward (a port-forward does not reconnect after a pod restarts).
+  Lesson: `OOMKilled` means a memory limit is too low, tuning limits needs real usage data
+  (`kubectl top pods`, Grafana itself), and every container in a pod needs its own limits.
