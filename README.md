@@ -21,7 +21,7 @@ docker compose up --build
 Then open http://localhost:8080
 
 ## Tech Stack
-Azure (AKS, ACR), Kubernetes, Docker, Terraform, GitHub Actions, Prometheus, Grafana
+Azure (AKS, ACR), Kubernetes, Docker, Terraform, GitHub Actions, Prometheus, Grafana, Helm 
 
 ## Project Status
 - [x] Repo structure
@@ -32,7 +32,7 @@ Azure (AKS, ACR), Kubernetes, Docker, Terraform, GitHub Actions, Prometheus, Gra
 - [x] Ingress, autoscaling, health checks
 - [x] Terraform modules
 - [x] CI/CD pipeline
-- [ ] Monitoring and security
+- [x] Monitoring and security
 
 ## Azure Setup (manual, Learning Path)
 First pass: resources created by hand with the Azure CLI to learn what each piece does.
@@ -89,6 +89,14 @@ az acr login --name $ACR_NAME
 docker buildx build --platform linux/amd64 -t $ACR_NAME.azurecr.io/api:v1 --push ./app/api
 docker buildx build --platform linux/amd64 -t $ACR_NAME.azurecr.io/frontend:v1 --push ./app/frontend
 ```
+Cluster (in progress; the VM size must be one your subscription allows and has quota for):
+
+```bash
+az aks create --resource-group $RG --name $AKS_NAME --node-count 1 \
+  --node-vm-size Standard_EC2as_v5 --tier free --generate-ssh-keys --attach-acr $ACR_NAME
+az aks get-credentials --resource-group $RG --name $AKS_NAME
+```
+
 ## CI/CD (GitHub Actions)
 `.github/workflows/deploy.yml` builds and deploys on every push to `main` that changes `app/` or `k8s/`.
 Pull requests only build the images.
@@ -100,13 +108,30 @@ Pull requests only build the images.
 - **Safe rollouts:** the pipeline waits for `kubectl rollout status` and fails if pods don't become healthy.
 - GitHub secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
   Repository variables: `ACR_NAME`, `RESOURCE_GROUP`, `CLUSTER_NAME`.
-Cluster (in progress; the VM size must be one your subscription allows and has quota for):
+
+## Monitoring (Prometheus + Grafana)
+Installed with Helm (`kube-prometheus-stack`), tuned for a small AKS cluster in `monitoring/values.yaml`.
+Control-plane scrapes (etcd, scheduler, controller manager, kube-proxy) are disabled because AKS manages them.
 
 ```bash
-az aks create --resource-group $RG --name $AKS_NAME --node-count 1 \
-  --node-vm-size Standard_EC2as_v5 --tier free --generate-ssh-keys --attach-acr $ACR_NAME
-az aks get-credentials --resource-group $RG --name $AKS_NAME
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --namespace monitoring --create-namespace -f monitoring/values.yaml
+kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
 ```
+
+![Grafana dashboard during a load test](docs/grafana-autoscaling.png)
+![Grafana dashboard idle](docs/grafana-idle.png)
+
+Under load the API's CPU rises and the HorizontalPodAutoscaler adds replicas, visible in the graphs.
+
+## Security Practices
+- No stored cloud credentials: the pipeline logs in with OIDC, trusted only for this repo's `main` branch.
+- Least privilege: the pipeline identity has only `AcrPush` on the registry and cluster-user access on the cluster.
+- The cluster pulls images through a managed identity role (`AcrPull`), and the registry's admin user is off.
+- Containers run as a non-root user, with resource requests and limits and health probes.
+- Terraform state is in a private storage account with public blob access disabled and TLS 1.2 or higher.
+- Secrets and local values stay out of Git (`.gitignore`, `terraform.tfvars.example`).
 
 ## Cost Notes
 - The AKS control plane is on the free tier; the worker node VMs are billed for every hour they run.
