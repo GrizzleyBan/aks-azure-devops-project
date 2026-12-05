@@ -31,7 +31,7 @@ Azure (AKS, ACR), Kubernetes, Docker, Terraform, GitHub Actions, Prometheus, Gra
 - [x] Kubernetes deployment
 - [x] Ingress, autoscaling, health checks
 - [x] Terraform modules
-- [ ] CI/CD pipeline
+- [x] CI/CD pipeline
 - [ ] Monitoring and security
 
 ## Azure Setup (manual, Learning Path)
@@ -89,7 +89,17 @@ az acr login --name $ACR_NAME
 docker buildx build --platform linux/amd64 -t $ACR_NAME.azurecr.io/api:v1 --push ./app/api
 docker buildx build --platform linux/amd64 -t $ACR_NAME.azurecr.io/frontend:v1 --push ./app/frontend
 ```
+## CI/CD (GitHub Actions)
+`.github/workflows/deploy.yml` builds and deploys on every push to `main` that changes `app/` or `k8s/`.
+Pull requests only build the images.
 
+- **No stored passwords:** the workflow logs in to Azure with OIDC (workload identity federation).
+  An Entra ID app has a federated credential that trusts only this repository's `main` branch, and
+  its roles are limited to `AcrPush` on the registry and cluster-user access on the cluster.
+- **Traceable releases:** images are tagged with the short commit SHA.
+- **Safe rollouts:** the pipeline waits for `kubectl rollout status` and fails if pods don't become healthy.
+- GitHub secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`.
+  Repository variables: `ACR_NAME`, `RESOURCE_GROUP`, `CLUSTER_NAME`.
 Cluster (in progress; the VM size must be one your subscription allows and has quota for):
 
 ```bash
@@ -166,3 +176,13 @@ Real problems hit while building this, and how I solved them:
 - **Perpetual plan diff on node pool upgrade settings:** Azure fills in default `upgrade_settings`, so
   `terraform plan` kept proposing a change. I wrote the observed values into the module so the plan
   reads "No changes."
+  - **OIDC subject format changed:** GitHub now issues an immutable `sub` claim that includes owner and
+  repository IDs (`repo:OWNER@ID/REPO@ID:ref:refs/heads/main`) for repositories created after
+  July 15, 2026. Older tutorials show the name-only format, so I looked up the IDs through the GitHub
+  API and built the federated credential from the current docs.
+  - **Pushing 100 MB of Terraform plugins by accident:** the repo had no `.gitignore`, so `git add .`
+  committed `.terraform/` (the downloaded provider binaries, hundreds of MB). The push failed with
+  `HTTP 408`. I found the culprits with `git rev-list --objects | git cat-file --batch-check`,
+  reset the unpushed commits (`git reset origin/main`, which keeps files on disk), added a proper
+  `.gitignore`, and recommitted. Lesson: create `.gitignore` before the first `git add .`, and
+  check `git status` and `git diff --cached --name-only` before every commit.
