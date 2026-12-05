@@ -1,11 +1,33 @@
 # AKS Azure DevOps Project
 
-A production-style microservices app running on Azure Kubernetes Service (AKS),
-provisioned with Terraform and deployed through GitHub Actions.
-Built step by step as a hands-on cloud and DevOps portfolio project.
+A small three-part web app (frontend, API, Redis) running on Azure Kubernetes Service. The
+infrastructure is built with reusable Terraform modules, the app is deployed by a GitHub Actions
+pipeline that logs in to Azure without any stored password, and the cluster is monitored with
+Prometheus and Grafana. I built it step by step to learn cloud and DevOps engineering end to end.
+
+**What it demonstrates**
+- Infrastructure as Code: Terraform modules (registry, cluster), dev and prod environments, remote state
+- Containers: Dockerfiles, non-root images, images built for the right CPU architecture
+- Kubernetes: Deployments, Services, probes, resource limits, autoscaling (HPA), Gateway API
+- CI/CD: build, push, and deploy on every push to `main`, using OIDC and least-privilege roles
+- Observability: Prometheus and Grafana dashboards showing the autoscaler at work
+- Cost awareness: free-tier control plane, stop and destroy workflow, no idle resources
 
 ## Architecture
-_Diagram coming in a later step._
+(paste the diagram from above here)
+
+## Repository Structure
+```
+.
+├── app/                 # api (Flask), frontend (NGINX), docker-compose.yml
+├── k8s/                 # Kubernetes manifests: namespace, redis, api, frontend, gateway, hpa
+├── terraform/
+│   ├── modules/         # acr, aks
+│   └── environments/    # dev (applied), prod (planned only)
+├── monitoring/          # Helm values for kube-prometheus-stack
+├── .github/workflows/   # CI/CD pipeline
+└── docs/                # screenshots
+```
 
 ## The Application
 A small visit counter made of three containers:
@@ -39,6 +61,7 @@ First pass: resources created by hand with the Azure CLI to learn what each piec
 A later step replaces this with Terraform.
 
 Prerequisites: Azure CLI, kubectl, Docker Desktop, and `az login`.
+
 ## Infrastructure as Code (Terraform)
 The same environment, defined as code and built with reusable modules.
 
@@ -221,3 +244,12 @@ Real problems hit while building this, and how I solved them:
   reopened the port-forward (a port-forward does not reconnect after a pod restarts).
   Lesson: `OOMKilled` means a memory limit is too low, tuning limits needs real usage data
   (`kubectl top pods`, Grafana itself), and every container in a pod needs its own limits.
+
+  ## What I'd Do Next
+- Run `terraform plan` on pull requests and `apply` behind a manual approval
+- Move the pipeline's Entra identity into Terraform too
+- Give Redis persistent storage, or switch to Azure Cache for Redis
+- Add a domain name and HTTPS (hostnames on the HTTPRoute, certificates)
+- Add Kubernetes network policies and keep secrets in Key Vault
+- Scan images for vulnerabilities in the pipeline
+- Add alert rules in Prometheus
